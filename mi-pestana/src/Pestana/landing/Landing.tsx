@@ -1,7 +1,8 @@
 import React from "react";
 import Chip from "../../components/Chip";
 
-const Landing: React.FC<{ onGoKpi: () => void; onGoRealtime: () => void; }> = ({ onGoKpi, onGoRealtime }) => (
+const Landing: React.FC<{ onGoKpi: () => void; onGoRealtime: (msg?: string) => void; }> =
+({ onGoKpi, onGoRealtime }) => (
   <div className="chat-landing in-body">
     <div className="chat-landing-inner">
       <div className="chat-logo">◎</div>
@@ -10,11 +11,14 @@ const Landing: React.FC<{ onGoKpi: () => void; onGoRealtime: () => void; }> = ({
         Conecta una red social o carga un archivo para empezar.<br />
         También puedes preguntarme cómo preparar tus datos.
       </p>
+
       <div className="quick-examples">
-        <Chip>¿Qué formatos de archivo aceptas?</Chip>
-        <Chip>¿Cómo conecto mi cuenta de Instagram?</Chip>
-        <Chip onClick={onGoKpi}>Muestra un ejemplo de scoring</Chip>
-        <Chip onClick={onGoRealtime}>Abrir chat en tiempo real</Chip>
+        <Chip onClick={() => onGoRealtime("¿Qué formatos de archivo aceptas?")}>
+          ¿Qué formatos de archivo aceptas?
+        </Chip>
+        <Chip onClick={() => onGoRealtime("¿Cómo conecto mi cuenta de Instagram?")}>
+          ¿Cómo conecto mi cuenta de Instagram?
+        </Chip>
       </div>
     </div>
   </div>

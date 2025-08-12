@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ChatWebSocket } from "../../services/utilesChat";
 import Dashboard from "../Dashboard";
-
+import "./RealTimeChat.css";
 interface Message { sender: "user" | "bot"; text: string; }
 
 const RealtimeChat: React.FC<{ showDashboard?: boolean }> = ({ showDashboard = true }) => {
@@ -22,10 +22,24 @@ const RealtimeChat: React.FC<{ showDashboard?: boolean }> = ({ showDashboard = t
           setMessages((prev) => [...prev, { sender: "bot", text: msg.message }]);
         }
       },
-      () => setConnected(true)
+      {
+        onOpen: () => setConnected(true),
+        onClose: () => setConnected(false),
+        onError: () => setConnected(false),
+        // si usas token, añade: token: "TU_TOKEN",
+        autoReconnect: true,
+        maxRetries: Infinity,
+      }
     );
+
     ws.connect();
     wsRef.current = ws;
+
+    return () => {
+      wsRef.current?.close(1000, "component unmount");
+      wsRef.current = null;
+      setConnected(false);
+    };
   }, []);
 
   useEffect(() => {
@@ -34,9 +48,10 @@ const RealtimeChat: React.FC<{ showDashboard?: boolean }> = ({ showDashboard = t
 
   const handleSend = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!input.trim()) return;
-    setMessages((prev) => [...prev, { sender: "user", text: input }]);
-    wsRef.current?.send(input);
+    const txt = input.trim();
+    if (!txt) return;
+    setMessages((prev) => [...prev, { sender: "user", text: txt }]);
+    wsRef.current?.send(txt);
     setInput("");
   };
 
@@ -44,28 +59,32 @@ const RealtimeChat: React.FC<{ showDashboard?: boolean }> = ({ showDashboard = t
     return <Dashboard />;
   }
 
-  return (
-    <>
-      <div className="chat-messages">
-        {messages.map((m, i) => (
-          <div key={i} className={`chat-message ${m.sender}`}>
-            {m.text}
-          </div>
-        ))}
-        <div ref={messagesEndRef} />
-      </div>
-      <form className="chat-input" onSubmit={handleSend}>
-        <input
-          type="text"
-          placeholder={connected ? "Escribe un mensaje..." : "Conectando..."}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          disabled={!connected}
-        />
-        <button type="submit" className="send-btn induction-btn subtle" disabled={!connected}>Enviar</button>
-      </form>
-    </>
-  );
+return (
+  <div className="chat-container">
+    <div className="chat-messages">
+      {messages.map((m, i) => (
+        <div key={i} className={`chat-message ${m.sender}`}>
+          {m.text}
+        </div>
+      ))}
+      <div ref={messagesEndRef} />
+    </div>
+
+    <form className="chat-input" onSubmit={handleSend}>
+      <input
+        type="text"
+        placeholder={connected ? "Escribe un mensaje..." : "Conectando..."}
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        disabled={!connected}
+      />
+      <button type="submit" className="send-btn" disabled={!connected}>
+        Enviar
+      </button>
+    </form>
+  </div>
+);
+
 };
 
 export default RealtimeChat;

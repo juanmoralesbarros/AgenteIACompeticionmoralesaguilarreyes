@@ -1,6 +1,8 @@
 import React from "react";
 import InfoTip from "../../components/InfoTip";
-
+import '../Chat.css';
+import '../Pestana.css';
+import '../Dashboard.css';
 type Props = {
   title: string;
   value: string;
@@ -13,11 +15,15 @@ const KpiCard: React.FC<Props> = ({ title, value, score, hint, fuente }) => (
   <div className="kpi-card">
     <div className="kpi-title">
       {title}
-      <InfoTip text={<>
-        <b>{title}</b><br />
-        {hint || "Sin descripción"}<br />
-        <i>Fuente: {fuente || "-"}</i>
-      </>} />
+      {hint && (
+        <InfoTip text={
+          <>
+            <b>{title}</b><br />
+            {hint || "Sin descripción"}<br />
+            <i>Fuente: {fuente || "-"}</i>
+          </>
+        } />
+      )}
     </div>
     <div className="kpi-value">{value}</div>
     <div className="kpi-bar"><div className="kpi-fill" style={{ width: `${Math.round(score)}%` }} /></div>

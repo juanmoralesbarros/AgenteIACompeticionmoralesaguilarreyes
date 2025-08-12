@@ -299,3 +299,60 @@ export function streamCommentsAndCollect(
   });
 }
 
+
+
+// --- TIPOS KPI + RESPUESTA BACKEND ---
+export type BalanceKpis = {
+  liquidez_corriente: { ratio: number | null; score: number | null };
+  prueba_acida:      { ratio: number | null; score: number | null };
+  endeudamiento:     { ratio: number | null; score: number | null };
+  solvencia:         { ratio: number | null; score: number | null };
+  apalancamiento:    { ratio: number | null; score: number | null };
+  capital_trabajo:   { ratio: number | null; score: number | null };
+};
+
+export type ExtractedBalanceResponse = {
+  is_balance: boolean;
+  balance_confidence: number;
+  fields: Record<string, number | null>;
+  field_confidence: Record<string, number | null>;
+  evidence_pages: Record<string, number[]>;
+  extraction_model: string;
+  doc_hash: string;
+  notes: string[];
+  kpis: BalanceKpis;
+  saved_path?: string | null;
+};
+
+// --- SUBIR PDF Y PROCESAR ---
+export async function uploadBalancePdf(file: File): Promise<ExtractedBalanceResponse> {
+  const fd = new FormData();
+  fd.append("file", file);
+
+  const res = await fetch(`${BASE_URL}/api/v1/kpis-llm/from-pdf`, {
+    method: "POST",
+    body: fd,
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status} ${res.statusText} ${text}`);
+  }
+  return res.json() as Promise<ExtractedBalanceResponse>;
+}
+
+// --- MEMORIA LOCAL (opcional) ---
+const KPIS_KEY = "agenteia:last_kpis";
+
+export function saveLastKpis(payload: ExtractedBalanceResponse) {
+  localStorage.setItem(KPIS_KEY, JSON.stringify(payload));
+}
+export function getLastKpis(): ExtractedBalanceResponse | null {
+  const raw = localStorage.getItem(KPIS_KEY);
+  if (!raw) return null;
+  try { return JSON.parse(raw) as ExtractedBalanceResponse; } catch { return null; }
+}
+
+
+
+

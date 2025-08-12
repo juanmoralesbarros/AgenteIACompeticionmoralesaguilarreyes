@@ -1,5 +1,8 @@
 import React from "react";
 import InfoTip from "../../components/InfoTip";
+import '../Chat.css';
+import '../Pestana.css';
+import '../Dashboard.css';
 
 function badgeStyle(kind: "ok" | "warn" | "bad") {
   const base: React.CSSProperties = { padding: "2px 8px", borderRadius: 999, fontSize: 12, fontWeight: 600 };

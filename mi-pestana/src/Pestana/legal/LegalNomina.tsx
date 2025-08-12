@@ -1,5 +1,8 @@
 // src/Pestana/legal/LegalNomina.tsx
 import React, { useMemo, useState } from "react";
+import '../Chat.css';
+import '../Pestana.css';
+import '../Dashboard.css';
 import {
   aggregateNominaToPartial,
   NominaResponse,

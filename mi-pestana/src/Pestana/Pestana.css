@@ -3,7 +3,7 @@
   height: 100vh;
   background-color: #070d1a;
   display: flex;
-  align-items: center;
+  align-items: stretch; /* para que los hijos ocupen toda la altura */
   justify-content: center;
   padding: 1.5rem;
   color: #e2e8f0;
@@ -17,6 +17,7 @@
   gap: 1.5rem;
   width: 100%;
   max-width: 1280px;
+  height: 80%; 
 }
 
 @media (max-width: 1024px) {
@@ -44,8 +45,8 @@
 }
 
 /* Estructura interna */
-.card-panel { grid-template-rows: auto auto 1fr; }
-.card-chat  { grid-template-rows: auto 1fr auto; min-height: 400px; }
+.card-panel { grid-template-rows: auto auto 1fr; height: 100%; /* 🔹 ambas columnas igual de altas */}
+.card-chat  { grid-template-rows: auto 1fr auto; height: 100%; /* 🔹 ambas columnas igual de altas */}
 
 /* ===== Modal Uploader ===== */
 .uploader-overlay {

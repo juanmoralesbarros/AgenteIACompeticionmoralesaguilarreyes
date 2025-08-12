@@ -1,23 +1,36 @@
 import React, { useEffect, useMemo, useState } from "react";
 import "./Panel.css";
 import {
-searchInstagramUsers,
-InstagramSearchItem,
-getInstagramInfo,
-getSelectedInstagram,
-saveSelectedInstagram,
-SelectedInstagram,
-connectInstagramCommentsStream,
-} from "../services/utilesPanel";
+  searchInstagramUsers,
+  InstagramSearchItem,
+  getInstagramInfo,
+  getSelectedInstagram,
+  saveSelectedInstagram,
+  SelectedInstagram,
+  connectInstagramCommentsStream,
+  // ⬇️ dejamos solo lo necesario para mostrar últimos KPIs
+  type ExtractedBalanceResponse,
+  getLastKpis,
+   type IgKpisPayload,   // ⬅️ NUEVO
+  computeKpisFromComments,
+  saveIgComments,
+  type KpisFromIg,
+    type WSComment,       
+} from "../services/utilesPanel.mock";
 
 type PanelProps = {
   onOpenUploader: () => void;
+  onKpisReady?: (data: ExtractedBalanceResponse) => void;
+
+  onIgKpisReady?: (data: IgKpisPayload) => void;          // ⬅️ NUEVO (IG)
 };
+
 
 type ModalStep = "network" | "search";
 type Network = "instagram" | null;
 
-const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
+const Panel: React.FC<PanelProps> = ({ onOpenUploader, onKpisReady, onIgKpisReady }) => {
+
   // selección persistente
   const [selectedAccount, setSelectedAccount] = useState<SelectedInstagram | null>(null);
 
@@ -38,17 +51,22 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
   // despliegue de stats (toggle con flecha)
   const [showStats, setShowStats] = useState(false);
 
-  // junto al resto de useState(...)
+  // stream IG
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
   const [streamCtrl, setStreamCtrl] = useState<{ close: () => void } | null>(null);
   const [analysisResult, setAnalysisResult] = useState<any | null>(null);
 
+  // último KPI (rehidratado desde localStorage)
+  const [lastKpis, setLastKpis] = useState<ExtractedBalanceResponse | null>(null);
+  // KPIs IG: mapa para KpiGroups + lista para mostrar
+  const [igKpisMap, setIgKpisMap] = useState<KpisFromIg | null>(null);
+  const [igKpisList, setIgKpisList] = useState<Array<{ key: string; label: string; ratio: number; score: number }>>([]);
   useEffect(() => {
-  return () => { try { streamCtrl?.close(); } catch {} };
-}, [streamCtrl]);
+    return () => { try { streamCtrl?.close(); } catch {} };
+  }, [streamCtrl]);
 
-  const startAnalyze = () => {
+const startAnalyze = () => {
   if (!selectedAccount || analyzing || analyzed) return;
 
   setAnalyzing(true);
@@ -58,23 +76,61 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
   const ctrl = connectInstagramCommentsStream(
     {
       usernameOrId: selectedAccount.id || selectedAccount.username,
-      maxPosts: 20,            // ajusta si quieres
+      maxPosts: 20,
       maxRequests: 2,
       maxCommentsPerPost: 20,
       sortBy: "popular",
     },
     {
-      onStarted: () => { /* opcional: set algún texto de estado */ },
-      onProgress: () => { /* opcional: barra de progreso */ },
+      onStarted: () => {},
+      onProgress: () => {},
       onDone: (done) => {
-        console.log("✅ WebSocket finalizado");
-        console.log("📥 Comentarios recibidos:", done.comments);
+        try {
+          console.log("✅ WebSocket finalizado");
+          const all = Array.isArray(done?.comments) ? done.comments : [];
+          // ⬇️ nos quedamos con 15 máx
+          const top15 = all.slice(0, 15);
+          console.log("📥 Comentarios usados (<=15):", top15.length);
 
-        setAnalyzing(false);
-        setAnalyzed(true);
-        setAnalysisResult(done);
-        setStreamCtrl(null);
+          // 1) persistimos comentarios (memoria + localStorage)
+          saveIgComments(top15);
+          localStorage.setItem("ig_comments", JSON.stringify(top15));
+
+          // 2) calculamos KPIs desde comentarios
+          const kpis = computeKpisFromComments(top15);
+          setIgKpisMap(kpis);
+
+          // 3) también versión en lista para render sencillo
+          const list = Object.entries(kpis).map(([key, v]) => ({
+            key,
+            label: labelIG[key] ?? key.replaceAll("_", " ").trim(),
+            ratio: v.ratio,
+            score: v.score,
+          }));
+          setIgKpisList(list);
+
+          // 4) persistimos KPIs
+          localStorage.setItem("ig_kpis_map", JSON.stringify(kpis));
+          localStorage.setItem("ig_kpis_list", JSON.stringify(list));
+
+          // 5) avisamos al padre (Pestana) para que lo pase al Chat
+          // 5) avisamos al padre (Pestana) para que lo pase al Chat
+          if (typeof onIgKpisReady === "function") {
+            onIgKpisReady({ kpisMap: kpis, kpisList: list, comments: top15 });
+          }
+
+
+          setAnalysisResult(done);
+          setAnalyzed(true);
+        } catch (err) {
+          console.error("Error post-procesando análisis IG:", err);
+          setAnalyzed(false);
+        } finally {
+          setAnalyzing(false);
+          setStreamCtrl(null);
+        }
       },
+
       onError: (e) => {
         console.error(e);
         setAnalyzing(false);
@@ -82,14 +138,14 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
         setStreamCtrl(null);
       },
       onClose: () => {
-        // si se cerró sin done/error explícito
         setAnalyzing(false);
       },
     }
   );
 
-    setStreamCtrl(ctrl);
-  };
+  setStreamCtrl(ctrl);
+};
+
 
 
 
@@ -103,6 +159,12 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
   useEffect(() => {
     if (!selectedAccount) setShowStats(false);
   }, [selectedAccount]);
+
+  // rehidratar último KPI desde localStorage al montar
+  useEffect(() => {
+    const cached = getLastKpis();
+    if (cached) setLastKpis(cached);
+  }, []);
 
   const canSearch = useMemo(() => query.trim().length >= 2, [query]);
 
@@ -156,31 +218,43 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
       saveSelectedInstagram(sel);
       setSelectedAccount(sel);
       setShowSocialModal(false);
-      setShowStats(false); // queda colapsado hasta que toques la flecha
+      setShowStats(false);
 
-
-      setAnalyzing(false);     // ⬅️ reset
-      setAnalyzed(false);      // ⬅️ reset
-      setAnalysisResult(null); // ⬅️ reset
+      setAnalyzing(false);
+      setAnalyzed(false);
+      setAnalysisResult(null);
     } catch (e: any) {
       setError(e?.message ?? "No se pudo obtener la información de la cuenta");
     } finally {
       setLoadingInfo(false);
     }
   };
+  useEffect(() => {
+  try {
+    const raw = localStorage.getItem("ig_kpis_map");
+    const rawList = localStorage.getItem("ig_kpis_list");
+    if (raw) setIgKpisMap(JSON.parse(raw));
+    if (rawList) setIgKpisList(JSON.parse(rawList));
+  } catch {}
+}, []);
 
   const toggleStats = (e: React.MouseEvent) => {
-    if (!selectedAccount) return; // solo si ya hay cuenta
-    e.stopPropagation(); // no abrir el modal
+    if (!selectedAccount) return;
+    e.stopPropagation();
     setShowStats((v) => !v);
   };
+  const labelIG: Record<string, string> = {
+  reputacion_digital: "Reputación digital",
+  intensidad_interaccion: "Intensidad de interacción",
+  calidad_interaccion: "Calidad de interacción",
+};
 
   return (
     <>
       <header className="card-header">
         <svg className="ia-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path
-             d="M9 3v2H7a2 2 0 0 0-2 2v2H3v2h2v2H3v2h2v2a2 2 0 0 0 2 2h2v2h2v-2h2v2h2v-2h2a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9h-2V7a2 2 0 0 0-2-2h-2V3h-2v2h-2V3H9Zm8 6v6a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1Z"
+            d="M9 3v2H7a2 2 0 0 0-2 2v2H3v2h2v2H3v2h2v2a2 2 0 0 0 2 2h2v2h2v-2h2v2h2v-2h2a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9h-2V7a2 2 0 0 0-2-2h-2V3h-2v2h-2V3H9Zm8 6v6a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1Z"
             fill="currentColor"
           />
         </svg>
@@ -195,7 +269,7 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
         {/* Red social */}
         <button
           className="induction-btn subtle social-btn"
-          onClick={openModal}                 // abre el selector (paso red -> búsqueda)
+          onClick={openModal}
           type="button"
         >
           <span className="led-dot" />
@@ -205,23 +279,19 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
             ) : <>Red social</>}
           </span>
 
-          {/* Flecha: toggle de stats solo si ya hay cuenta */}
-            <span
-              className={`btn-right arrow ${selectedAccount && showStats ? "open" : ""}`}
-              onClick={(e) => {
-                if (selectedAccount) {
-                  // Solo bloquea el click del botón cuando ya hay cuenta
-                  e.stopPropagation();
-                  setShowStats(v => !v);
-                }
-                // Si NO hay cuenta, no hacemos stopPropagation:
-                // el click llegará al botón y abrirá el modal (openModal)
-              }}
-              aria-label="Mostrar/ocultar detalles"
-              title="Mostrar/ocultar detalles"
-            >
-              ▾
-            </span>
+          <span
+            className={`btn-right arrow ${selectedAccount && showStats ? "open" : ""}`}
+            onClick={(e) => {
+              if (selectedAccount) {
+                e.stopPropagation();
+                setShowStats(v => !v);
+              }
+            }}
+            aria-label="Mostrar/ocultar detalles"
+            title="Mostrar/ocultar detalles"
+          >
+            ▾
+          </span>
         </button>
 
         {/* Stats SOLO si hay selección y si el usuario abrió con la flecha */}
@@ -258,17 +328,16 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
                 <span className="stat-label">Publicaciones</span>
               </div>
             </div>
-            {/* Botón de analizar cuenta */}
             <button
               className="induction-btn subtle"
-              style={{ 
-                    marginTop: "0.8rem",
-                    width: "100%",
-                    cursor: analyzing || analyzed ? "not-allowed" : "pointer",   // ⬅️ cursor
-                    opacity: analyzing || analyzed ? 0.6 : 1,  
+              style={{
+                marginTop: "0.8rem",
+                width: "100%",
+                cursor: analyzing || analyzed ? "not-allowed" : "pointer",
+                opacity: analyzing || analyzed ? 0.6 : 1,
               }}
               onClick={startAnalyze}
-              disabled={analyzing || analyzed} 
+              disabled={analyzing || analyzed}
             >
               {analyzing ? (
                 <>
@@ -287,22 +356,17 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
                 </>
               )}
             </button>
-
           </section>
         )}
 
-
-
-        {/* Cargar datos */}
+        {/* Cargar datos: abre el modal de Pestana */}
         <button
           className="induction-btn subtle social-btn"
-          onClick={onOpenUploader}            // abre tu modal de arrastrar archivos
+          onClick={onOpenUploader}
           type="button"
         >
           <span className="led-dot" />
           <span className="btn-label">Cargar datos</span>
-
-          {/* Misma flecha y estilo que el de arriba (no hace toggle aquí) */}
           <span
             className="btn-right arrow"
             onClick={(e) => {
@@ -317,7 +381,6 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
         </button>
       </div>
 
-
       {/* Objetivo del Agente: se oculta si las stats están desplegadas */}
       {!(selectedAccount && showStats) && (
         <section className="panel-brief">
@@ -328,6 +391,7 @@ const Panel: React.FC<PanelProps> = ({ onOpenUploader }) => {
           </p>
         </section>
       )}
+
 
       {/* MODAL: Paso 1 -> elegir red. Paso 2 -> buscar cuenta */}
       {showSocialModal && (

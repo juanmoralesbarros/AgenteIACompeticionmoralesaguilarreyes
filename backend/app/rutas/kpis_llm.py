@@ -3,14 +3,57 @@ from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any, List, Tuple, NamedTuple
 import os, re, json, hashlib
 import fitz  # PyMuPDF
-
+from langchain_chroma import Chroma
 # LangChain & Chroma (versión estable)
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.runnables import RunnablePassthrough
+
+
+# === Persistencia Chroma en disco ===
+CHROMA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "storage", "chroma"))
+os.makedirs(CHROMA_DIR, exist_ok=True)
+
+def load_or_create_vs(texts, metadatas, collection_name: str) -> Chroma:
+    """
+    Abre una colección persistente si existe; si no, la crea y la persiste.
+    """
+    try:
+        vs = Chroma(
+            collection_name=collection_name,
+            embedding_function=embeddings,
+            persist_directory=CHROMA_DIR,
+        )
+        # Si ya tenía documentos, simplemente úsala
+        if vs._collection.count() > 0:
+            return vs
+    except Exception:
+        # si no existe aún, la creamos abajo
+        pass
+
+    return Chroma.from_texts(
+        texts=texts,
+        metadatas=metadatas,
+        embedding=embeddings,
+        collection_name=collection_name,
+        persist_directory=CHROMA_DIR,
+    )
+
+def open_vs_by_hash(doc_hash: str) -> Chroma:
+    """
+    Abre una colección existente a partir de doc_hash (sin re-embeddear).
+    """
+    coll_name = f"{COLLECTION_NAME}_{doc_hash[:8]}"
+    return Chroma(
+        collection_name=coll_name,
+        embedding_function=embeddings,
+        persist_directory=CHROMA_DIR,
+    )
+
+
 
 router = APIRouter(prefix="/kpis-llm", tags=["kpis-llm"])
 
@@ -664,31 +707,39 @@ def make_chain_efe():
 
 def build_vectorstore(chunks: List[Tuple[str, Dict[str, Any]]]) -> Chroma:
     """
-    Crea un vectorstore en memoria con un nombre de colección único por documento,
-    usando los metadatos de los chunks (doc_hash) que agregaste arriba.
+    Crea/abre un vectorstore persistente en disco por doc_hash.
     """
     if not chunks:
-        # Evita fallas raras si llega una lista vacía
+        # evita fallos si llega vacío
         return Chroma.from_texts(
             texts=[""],
             metadatas=[{"doc_hash": "empty"}],
             embedding=embeddings,
             collection_name=f"{COLLECTION_NAME}_empty",
+            persist_directory=CHROMA_DIR,
         )
 
     texts = [c[0] for c in chunks]
     metas = [c[1] for c in chunks]
 
-    # Tomamos el doc_hash del primer chunk (todos comparten el mismo)
     doc_hash = metas[0].get("doc_hash", "nohash")
     coll_name = f"{COLLECTION_NAME}_{doc_hash[:8]}"
 
-    return Chroma.from_texts(
-        texts=texts,
-        metadatas=metas,
-        embedding=embeddings,
-        collection_name=coll_name,
-    )
+    # Abrir si existe o crear si no
+    return load_or_create_vs(texts, metas, coll_name)
+@router.get("/from-hash/{doc_hash}")
+async def requery_by_hash(doc_hash: str):
+    # abre VS persistente
+    vs = open_vs_by_hash(doc_hash)
+    retriever = vs.as_retriever(search_kwargs={"k": 5})
+    # ejemplo: recuperar contexto rápido de balance
+    context_by_field = retrieve_context_by_field(vs, k=5)
+    return {
+        "doc_hash": doc_hash,
+        "count": vs._collection.count(),
+        "sample": list(context_by_field.keys())
+    }
+
 
 # ---------- Endpoint: BALANCE (flexible, contexto por campo, escala opcional) ----------
 @router.post("/from-pdf", response_model=ExtractedBalanceResponse)

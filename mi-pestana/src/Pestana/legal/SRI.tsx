@@ -1,7 +1,9 @@
 // src/Pestana/legal/SRI.tsx
 import React, { useState } from "react";
 import { looksLikeRuc, sriExists, sriContribuyente, toPartialFromSRI } from "./sriLogic";
-
+import '../Chat.css';
+import '../Pestana.css';
+import '../Dashboard.css';
 type Props = {
   ruc: string;
   onChangeRuc: (value: string) => void;
